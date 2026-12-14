@@ -971,3 +971,82 @@ button, input, select {
   font-size: 13px;
 }
 
+/* ===== Ranking Dashboard & Podium ===== */
+.podium {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  align-items: end;
+  gap: 8px;
+  margin: 14px 0 16px;
+}
+
+.podium-slot {
+  text-align: center;
+  border-radius: 16px;
+  padding: 12px 6px 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.podium-slot.p1 {
+  background: linear-gradient(180deg, #fef9c3 0%, #fffbeb 100%);
+  border-color: #f59e0b;
+  padding-top: 16px;
+  padding-bottom: 14px;
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.2);
+}
+
+.podium-slot.p2 {
+  background: linear-gradient(180deg, #f1f5f9 0%, #ffffff 100%);
+  border-color: #94a3b8;
+}
+
+.podium-slot.p3 {
+  background: linear-gradient(180deg, #ffedd5 0%, #fff7ed 100%);
+  border-color: #fb923c;
+}
+
+.podium-medal {
+  font-size: 24px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.podium-slot.p1 .podium-medal {
+  font-size: 30px;
+}
+
+.podium-name {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-room {
+  font-size: 11px;
+  color: var(--text-sub);
+  margin-bottom: 5px;
+}
+
+.podium-score {
+  display: inline-block;
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 14px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--primary-dark);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.podium-slot.p1 .podium-score {
+  background: #f59e0b;
+  color: #fff;
+  border-color: #f59e0b;
+}
+
+

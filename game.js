@@ -547,13 +547,8 @@
   const root = document.getElementById('app');
 
   function render() {
-    if (!appState.student && appState.view !== 'public-scores') {
+    if (!appState.student) {
       renderLogin();
-      return;
-    }
-
-    if (!appState.student && appState.view === 'public-scores') {
-      renderPublicScoreboardShell();
       return;
     }
 
@@ -649,9 +644,7 @@
           <div id="verify-slot"></div>
         </div>
 
-        <button type="button" class="btn btn-outline btn-full" id="btn-public-scores" style="margin-bottom:10px;">
-          🏆 ดูตารางคะแนนรวมทุกห้อง (ไม่ต้องล็อกอิน)
-        </button>
+        <div id="login-ranking-dashboard"></div>
 
         ${HAS_PARENT_APP ? `
           <a href="../index.html" class="btn btn-ghost btn-full" style="text-decoration:none;">
@@ -667,6 +660,8 @@
 
     const idInp = root.querySelector('#id-inp');
     const slot = root.querySelector('#verify-slot');
+    const dashSlot = root.querySelector('#login-ranking-dashboard');
+    renderRankingDashboard(dashSlot, { compact: true });
 
     root.querySelectorAll('.room-btn').forEach(b => {
       b.addEventListener('click', () => {
@@ -728,29 +723,6 @@
     idInp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') verify();
     });
-    root.querySelector('#btn-public-scores').addEventListener('click', () => {
-      appState.view = 'public-scores';
-      appState.boardRoom = appState.chosenRoom || '11';
-      render();
-    });
-  }
-
-  function renderPublicScoreboardShell() {
-    root.innerHTML = `
-      <header class="topbar">
-        <div class="topbar-inner">
-          <button type="button" class="btn btn-outline btn-sm" id="pub-back">← กลับหน้าเข้าเกม</button>
-          <strong style="font-size:14.5px;">🏆 คะแนนเกมองค์ประกอบดนตรีสากล</strong>
-          <span></span>
-        </div>
-      </header>
-      <main class="page" id="pub-slot" style="padding-bottom:24px;"></main>
-    `;
-    root.querySelector('#pub-back').addEventListener('click', () => {
-      appState.view = 'login';
-      render();
-    });
-    renderScoreboard(root.querySelector('#pub-slot'));
   }
 
   // ===== หน้าความรู้ศึกษาก่อนเข้าเล่นเกม (3 บท: องค์ประกอบ / ภาพสัญลักษณ์ / ค่าความสั้น-ยาวโน้ต) =====
@@ -1265,7 +1237,8 @@
     });
   }
 
-  function renderScoreboard(slot) {
+  // ===== แดชบอร์ดจัดอันดับคะแนน (แสดงโพเดียม Top 3 + อันดับคะแนน ไม่เปิดเผยเลขประจำตัวหรือรายชื่อทั้งห้อง) =====
+  function renderRankingDashboard(slot, { compact = false } = {}) {
     const scoreById = {};
     appState.scores.forEach(s => { scoreById[String(s.studentId)] = s; });
 
@@ -1273,165 +1246,153 @@
       ? window.STUDENTS_DB.all
       : window.STUDENTS_DB.getRoomStudents(appState.boardRoom);
 
-    const q = appState.boardSearch.trim().toLowerCase();
-    const filteredStudents = targetStudents.filter(st => {
-      if (!q) return true;
-      return st.id.includes(q) || st.fullName.toLowerCase().includes(q) || String(st.no) === q;
-    });
-
-    const ranked = filteredStudents
+    const ranked = targetStudents
       .filter(st => scoreById[st.id])
       .map(st => ({ st, rec: scoreById[st.id] }))
       .sort((a, b) => {
         const diff = Number(b.rec.score || 0) - Number(a.rec.score || 0);
         if (diff !== 0) return diff;
-        return Number(a.rec.elapsedSec || 9999) - Number(b.rec.elapsedSec || 9999);
+        const timeDiff = Number(a.rec.elapsedSec || 9999) - Number(b.rec.elapsedSec || 9999);
+        if (timeDiff !== 0) return timeDiff;
+        return Number(b.rec.maxCombo || 0) - Number(a.rec.maxCombo || 0);
       });
 
-    const doneInRoom = targetStudents.filter(st => scoreById[st.id]).length;
-    const avgScore = doneInRoom
-      ? (targetStudents.reduce((acc, st) => acc + (scoreById[st.id] ? Number(scoreById[st.id].score) : 0), 0) / doneInRoom).toFixed(1)
+    const totalPlayed = ranked.length;
+    const avgScore = totalPlayed
+      ? (ranked.reduce((acc, x) => acc + Number(x.rec.score || 0), 0) / totalPlayed).toFixed(1)
       : '0.0';
+    const topScore = totalPlayed ? ranked[0].rec.score : 0;
 
-    const medals = ['🥇', '🥈', '🥉'];
     const me = appState.student;
     const myRec = me ? scoreById[me.id] : null;
+    const myRankIdx = me ? ranked.findIndex(x => x.st.id === me.id) : -1;
+
+    const medals = ['🥇', '🥈', '🥉'];
+    const p1 = ranked[0] || null;
+    const p2 = ranked[1] || null;
+    const p3 = ranked[2] || null;
+    const displayList = compact ? ranked.slice(0, 10) : ranked.slice(0, 30);
+
+    function podiumCard(entry, cls, medal, rankLabel) {
+      if (!entry) {
+        return `
+          <div class="podium-slot ${cls}" style="opacity:0.6;">
+            <div class="podium-medal">${medal}</div>
+            <div class="podium-name">รอผู้ท้าชิง</div>
+            <div class="podium-room">${rankLabel}</div>
+            <span class="podium-score">-/10</span>
+          </div>
+        `;
+      }
+      const shortName = `${entry.st.firstName} ${entry.st.lastName.charAt(0)}.`;
+      return `
+        <div class="podium-slot ${cls}">
+          <div class="podium-medal">${medal}</div>
+          <div class="podium-name" title="${esc(entry.st.fullName)}">${esc(shortName)}</div>
+          <div class="podium-room">${esc(entry.st.roomLabel)}</div>
+          <span class="podium-score">${entry.rec.score}/10</span>
+        </div>
+      `;
+    }
 
     slot.innerHTML = `
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <div>
-            <h3>🏆 ตรวจสอบคะแนนเกม (เต็ม 10)</h3>
+            <h3>🏆 แดชบอร์ดจัดอันดับคะแนน</h3>
             <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-sub);">
-              ส่งแล้ว ${doneInRoom}/${targetStudents.length} คน • ค่าเฉลี่ย ${avgScore}/10
+              เกมองค์ประกอบดนตรีสากล • เต็ม ${CONFIG.maxScore} คะแนน
             </p>
           </div>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="btn btn-outline btn-sm" id="sb-csv">⬇ CSV</button>
-            <button type="button" class="btn btn-primary btn-sm" id="sb-sync">↻ อัปเดต</button>
-          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="dash-refresh">↻ รีเฟรช</button>
         </div>
 
         ${me ? `
           <div class="alert info" style="margin-top:0;margin-bottom:12px;">
             👤 <div>
               <strong>คะแนนของคุณ (${esc(me.fullName)}):</strong>
-              ${myRec ? `<strong style="color:var(--green);">${myRec.score} / 10 คะแนน</strong>` : 'ยังไม่ได้บันทึกคะแนน'}
+              ${myRec
+                ? `<strong style="color:var(--green);">${myRec.score} / 10 คะแนน</strong>${myRankIdx >= 0 ? ` (อันดับที่ ${myRankIdx + 1})` : ''}`
+                : 'ยังไม่ได้บันทึกคะแนน — ไปเล่นเกมเก็บคะแนนกันเลย!'}
             </div>
           </div>
         ` : ''}
 
+        <div class="stat-3" style="margin-top:0;margin-bottom:12px;">
+          <div class="stat-box">
+            <div class="v" style="color:var(--primary);">${totalPlayed}</div>
+            <div class="l">ร่วมเล่นแล้ว (คน)</div>
+          </div>
+          <div class="stat-box">
+            <div class="v" style="color:var(--green);">${topScore}/10</div>
+            <div class="l">คะแนนสูงสุด</div>
+          </div>
+          <div class="stat-box">
+            <div class="v" style="color:var(--amber);">${avgScore}</div>
+            <div class="l">คะแนนเฉลี่ย</div>
+          </div>
+        </div>
+
         <div class="filter-bar">
-          <button type="button" class="chip ${appState.boardRoom === 'ALL' ? 'active' : ''}" data-broom="ALL">ทุกห้อง (${window.STUDENTS_DB.all.length})</button>
+          <button type="button" class="chip ${appState.boardRoom === 'ALL' ? 'active' : ''}" data-broom="ALL">ทุกห้อง ม.1</button>
           ${window.GAME_ROOMS.map(r => `
             <button type="button" class="chip ${appState.boardRoom === r.sheet ? 'active' : ''}" data-broom="${esc(r.sheet)}">${esc(r.label)}</button>
           `).join('')}
         </div>
 
-        <div class="seg">
-          <button type="button" class="${appState.boardMode === 'rank' ? 'active' : ''}" data-bmode="rank">🥇 อันดับคะแนน (${ranked.length})</button>
-          <button type="button" class="${appState.boardMode === 'roster' ? 'active' : ''}" data-bmode="roster">📋 เช็กรายชื่อทั้งห้อง (${filteredStudents.length})</button>
+        <div class="podium">
+          ${podiumCard(p2, 'p2', '🥈', 'อันดับ 2')}
+          ${podiumCard(p1, 'p1', '🥇', 'อันดับ 1')}
+          ${podiumCard(p3, 'p3', '🥉', 'อันดับ 3')}
         </div>
 
-        <input id="sb-search" class="input" placeholder="🔍 ค้นหาชื่อ นามสกุล เลขที่ หรือเลขประจำตัว..." value="${esc(appState.boardSearch)}" style="margin-bottom:12px;" />
-
-        ${appState.boardMode === 'rank' ? (
-          ranked.length === 0 ? `
-            <div style="text-align:center;padding:28px 12px;color:var(--text-sub);">
-              <div style="font-size:38px;margin-bottom:6px;">🎮</div>
-              <strong>ยังไม่มีคะแนนที่บันทึกในกลุ่มนี้</strong>
-              <p style="font-size:13px;margin:4px 0 0;">เริ่มเล่นเกมเพื่อเป็นคนแรกที่ขึ้นอันดับ 1 กันเลย!</p>
+        ${displayList.length === 0 ? `
+          <div style="text-align:center;padding:18px 10px;color:var(--text-sub);background:var(--surface-soft);border-radius:14px;">
+            <div style="font-size:32px;margin-bottom:4px;">🎵</div>
+            <strong>ยังไม่มีผู้บันทึกคะแนนในกลุ่มนี้</strong>
+            <p style="font-size:12.5px;margin:4px 0 0;">เข้าสู่ระบบด้านบนแล้วเล่นเกมเพื่อขึ้นอันดับ 1 กันเลย!</p>
+          </div>
+        ` : displayList.map(({ st, rec }, idx) => {
+          const isMe = me && me.id === st.id;
+          return `
+            <div class="rank-item ${isMe ? 'me' : ''}">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <div class="rank-num">${medals[idx] || (idx + 1)}</div>
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                    ${esc(st.fullName)} ${isMe ? '(คุณ)' : ''}
+                  </div>
+                  <div style="font-size:12px;color:var(--text-sub);">
+                    ${esc(st.roomLabel)} • เลขที่ ${st.no}
+                    ${rec.maxCombo ? ` • 🔥 ${rec.maxCombo}` : ''}
+                    ${rec.elapsedSec ? ` • ⏱ ${rec.elapsedSec} วิ` : ''}
+                  </div>
+                </div>
+              </div>
+              <span class="score-pill">${rec.score}/10</span>
             </div>
-          ` : ranked.map(({ st, rec }, idx) => {
-            const isMe = me && me.id === st.id;
-            return `
-              <div class="rank-item ${isMe ? 'me' : ''}">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                  <div class="rank-num">${medals[idx] || (idx + 1)}</div>
-                  <div style="min-width:0;">
-                    <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      ${esc(st.fullName)} ${isMe ? '(คุณ)' : ''}
-                    </div>
-                    <div style="font-size:12px;color:var(--text-sub);">
-                      ${esc(st.roomLabel)} • เลขที่ ${st.no} • รหัส ${esc(st.id)}
-                      ${rec.elapsedSec ? ` • ⏱ ${rec.elapsedSec} วิ` : ''}
-                    </div>
-                  </div>
-                </div>
-                <span class="score-pill">${rec.score}/10</span>
-              </div>
-            `;
-          }).join('')
-        ) : (
-          filteredStudents.map(st => {
-            const rec = scoreById[st.id];
-            const isMe = me && me.id === st.id;
-            return `
-              <div class="rank-item ${isMe ? 'me' : ''}">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                  <div class="rank-num">${st.no}</div>
-                  <div style="min-width:0;">
-                    <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      ${esc(st.fullName)} ${isMe ? '(คุณ)' : ''}
-                    </div>
-                    <div style="font-size:12px;color:var(--text-sub);">
-                      ${esc(st.roomLabel)} • รหัส ${esc(st.id)}
-                    </div>
-                  </div>
-                </div>
-                ${rec
-                  ? `<span class="score-pill">${rec.score}/10</span>`
-                  : `<span class="score-pill none">ยังไม่เล่น</span>`}
-              </div>
-            `;
-          }).join('')
-        )}
+          `;
+        }).join('')}
       </div>
     `;
 
     slot.querySelectorAll('[data-broom]').forEach(b => {
       b.addEventListener('click', () => {
         appState.boardRoom = b.dataset.broom;
-        renderScoreboard(slot);
+        renderRankingDashboard(slot, { compact });
       });
     });
 
-    slot.querySelectorAll('[data-bmode]').forEach(b => {
-      b.addEventListener('click', () => {
-        appState.boardMode = b.dataset.bmode;
-        renderScoreboard(slot);
-      });
-    });
-
-    slot.querySelector('#sb-search').addEventListener('input', (e) => {
-      appState.boardSearch = e.target.value;
-      renderScoreboard(slot);
-    });
-
-    slot.querySelector('#sb-sync').addEventListener('click', async () => {
-      toast('กำลังดึงคะแนนล่าสุดจาก Google Sheet...', 'ok');
+    slot.querySelector('#dash-refresh').addEventListener('click', async () => {
+      toast('กำลังอัปเดตอันดับคะแนนล่าสุด...', 'ok');
       const ok = await fetchCloudScores();
-      renderScoreboard(slot);
-      toast(ok ? 'อัปเดตคะแนนจากชีตเรียบร้อย!' : 'แสดงคะแนนในเครื่อง (ออฟไลน์)', ok ? 'ok' : 'warn');
+      renderRankingDashboard(slot, { compact });
+      toast(ok ? 'อัปเดตแดชบอร์ดเรียบร้อย!' : 'แสดงข้อมูลในเครื่อง (ออฟไลน์)', ok ? 'ok' : 'warn');
     });
+  }
 
-    slot.querySelector('#sb-csv').addEventListener('click', () => {
-      const headers = ['ห้อง', 'เลขที่', 'เลขประจำตัว', 'ชื่อ-สกุล', 'คะแนนเกมองค์ประกอบดนตรี (เต็ม 10)', 'สถานะ'];
-      const rows = targetStudents.map(st => {
-        const rec = scoreById[st.id];
-        return [st.roomLabel, st.no, st.id, st.fullName, rec ? rec.score : '', rec ? 'เล่นแล้ว' : 'ยังไม่เล่น'];
-      });
-      const csv = '\uFEFF' + [headers, ...rows]
-        .map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
-        .join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `คะแนนเกมองค์ประกอบดนตรี_${appState.boardRoom}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
+  function renderScoreboard(slot) {
+    renderRankingDashboard(slot, { compact: false });
   }
 
   // ===== Bootstrap =====
